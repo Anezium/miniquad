@@ -1461,7 +1461,7 @@ impl RenderingBackend for GlContext {
             let BufferSource::Slice(data) = data else { return false; };
             let buffer = &self.buffers[buffer.0];
             if !buffer.compact_stream || data.size > buffer.size
-                || data.size > i32::MAX as usize
+                || buffer.size > i32::MAX as usize
                 || buffer.index_type.is_some_and(|t| t != data.element_size as u32)
             {
                 return false;
@@ -1471,7 +1471,8 @@ impl RenderingBackend for GlContext {
             self.cache.store_buffer_binding(target);
             self.cache.bind_buffer(target, buffer.gl_buf, buffer.index_type);
             let success = unsafe {
-                glBufferData(target, data.size as _, std::ptr::null(), GL_STREAM_DRAW);
+                // Keep one fixed inventory-sized replacement per upload; no growth steps.
+                glBufferData(target, buffer.size as _, std::ptr::null(), GL_STREAM_DRAW);
                 let ptr = glMapBuffer(target, 0x88B9); // GL_WRITE_ONLY
                 let allocated = !ptr.is_null();
                 if allocated {
