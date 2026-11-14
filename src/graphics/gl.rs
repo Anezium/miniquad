@@ -1444,6 +1444,54 @@ impl RenderingBackend for GlContext {
         self.cache.restore_buffer_binding(gl_target);
     }
 
+    fn buffer_update_checked(&mut self, buffer: BufferId, data: BufferSource) -> bool {
+        #[cfg(target_os = "vita")]
+        {
+            // VitaGL dca4b9d source/buffers.c:404-437 retires the previous backing,
+            // allocates, then copies without a null check in SKIP_ERROR_HANDLING
+            // builds. Allocate with NULL data so allocation failure cannot memcpy
+            // to NULL. glMapNamedBuffer (:535-555), reached by glMapBuffer (:558),
+            // returns gpu_buf->ptr even when error handling is compiled out.
+            // Mapping is safe here because this is freshly allocated storage;
+            // never map the previous frame's potentially in-flight backing.
+            unsafe extern "C" {
+                fn glMapBuffer(target: GLenum, access: GLenum) -> *mut core::ffi::c_void;
+                fn glUnmapBuffer(target: GLenum) -> GLboolean;
+            }
+            let BufferSource::Slice(data) = data else { return false; };
+            let buffer = &self.buffers[buffer.0];
+            if !buffer.compact_stream || data.size > buffer.size
+                || data.size > i32::MAX as usize
+                || buffer.index_type.is_some_and(|t| t != data.element_size as u32)
+            {
+                return false;
+            }
+            if data.size == 0 { return true; }
+            let target = gl_buffer_target(&buffer.buffer_type);
+            self.cache.store_buffer_binding(target);
+            self.cache.bind_buffer(target, buffer.gl_buf, buffer.index_type);
+            let success = unsafe {
+                glBufferData(target, data.size as _, std::ptr::null(), GL_STREAM_DRAW);
+                let ptr = glMapBuffer(target, 0x88B9); // GL_WRITE_ONLY
+                let allocated = !ptr.is_null();
+                if allocated {
+                    std::ptr::copy_nonoverlapping(data.ptr as *const u8, ptr as *mut u8, data.size);
+                }
+                // VitaGL buffers.c:612-623 clears mapped and returns GL_TRUE;
+                // it does not dereference the backing pointer, including on OOM.
+                let unmapped = glUnmapBuffer(target) != 0;
+                allocated && unmapped
+            };
+            self.cache.restore_buffer_binding(target);
+            success
+        }
+        #[cfg(not(target_os = "vita"))]
+        {
+            self.buffer_update(buffer, data);
+            unsafe { glGetError() == GL_NO_ERROR }
+        }
+    }
+
     /// Size of buffer in bytes
     fn buffer_size(&mut self, buffer: BufferId) -> usize {
         self.buffers[buffer.0].size

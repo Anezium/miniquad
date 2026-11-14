@@ -1282,6 +1282,14 @@ pub trait RenderingBackend {
         -> BufferId;
     fn buffer_update(&mut self, buffer: BufferId, data: BufferSource);
 
+    /// Upload only when success can be observed. False leaves the contents unusable;
+    /// callers must keep their original draw path. Unsupported backends return false.
+    /// On Vita this supports compact stream buffers and checks the actual backing
+    /// pointer, independently of VitaGL's optional GL error handling.
+    fn buffer_update_checked(&mut self, _buffer: BufferId, _data: BufferSource) -> bool {
+        false
+    }
+
     /// Size of buffer in bytes.
     /// For 1 element, u16 buffer this will return 2.
     fn buffer_size(&mut self, buffer: BufferId) -> usize;
