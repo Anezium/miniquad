@@ -800,6 +800,7 @@ unsafe fn create_opengl_view(
     display: &mut MacosDisplay,
     sample_count: i32,
     high_dpi: bool,
+    mut swap_interval: i32,
 ) -> ObjcId {
     use NSOpenGLPixelFormatAttribute::*;
 
@@ -841,7 +842,6 @@ unsafe fn create_opengl_view(
 
     display.gl_context = msg_send![gl_context, initWithFormat: glpixelformat_obj shareContext: nil];
 
-    let mut swap_interval = 1;
     let () = msg_send![display.gl_context,
                 setValues:&mut swap_interval
                 forParameter:NSOpenGLContextParameterSwapInterval];
@@ -1085,7 +1085,12 @@ where
     let () = msg_send![window, setTitle: title];
 
     let view = match conf.platform.apple_gfx_api {
-        AppleGfxApi::OpenGl => create_opengl_view(&mut display, conf.sample_count, conf.high_dpi),
+        AppleGfxApi::OpenGl => create_opengl_view(
+            &mut display,
+            conf.sample_count,
+            conf.high_dpi,
+            conf.platform.swap_interval.unwrap_or(1),
+        ),
         AppleGfxApi::Metal => create_metal_view(&mut display, conf.sample_count, conf.high_dpi),
     };
     {
